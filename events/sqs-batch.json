@@ -1,0 +1,24 @@
+{
+  "Records": [
+    {
+      "messageId": "msg-1",
+      "receiptHandle": "handle-1",
+      "body": "{\"type\":\"payment_confirmation\",\"paymentId\":\"pay_fixture_1\",\"orderId\":\"ord_1\",\"amount\":10,\"currency\":\"USD\",\"requestedAt\":\"2026-03-27T12:00:00.000Z\"}",
+      "attributes": {
+        "ApproximateReceiveCount": "1",
+        "SentTimestamp": "1711536000000"
+      },
+      "messageAttributes": {
+        "traceparent": {
+          "stringValue": "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01",
+          "binaryValue": null,
+          "dataType": "String"
+        }
+      },
+      "md5OfBody": "x",
+      "eventSource": "aws:sqs",
+      "eventSourceARN": "arn:aws:sqs:us-west-1:123456789012:PaymentQueue",
+      "awsRegion": "us-west-1"
+    }
+  ]
+}

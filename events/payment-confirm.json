@@ -1,0 +1,17 @@
+{
+  "version": "2.0",
+  "routeKey": "POST /payments/confirm",
+  "rawPath": "/payments/confirm",
+  "rawQueryString": "",
+  "headers": {
+    "content-type": "application/json"
+  },
+  "requestContext": {
+    "http": {
+      "method": "POST",
+      "path": "/payments/confirm"
+    }
+  },
+  "isBase64Encoded": false,
+  "body": "{\"orderId\":\"ord_1001\",\"amount\":49.99,\"currency\":\"USD\"}"
+}

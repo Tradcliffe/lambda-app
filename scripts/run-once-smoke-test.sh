@@ -1,0 +1,119 @@
+#!/usr/bin/env bash
+# Single smoke-test cycle: health, POST /payments/confirm, DynamoDB check, optional SQS stats.
+# Requires: curl. Optional: aws CLI + credentials for queue/DynamoDB checks.
+# Defaults target us-west-1. Override API_ID, QUEUE_URL, PAYMENTS_TABLE_NAME via env if needed.
+
+set -u
+
+API_ID="${API_ID:-urg25hwtkc}"
+REGION="${AWS_REGION:-us-west-1}"
+QUEUE_URL="${QUEUE_URL:-https://sqs.us-west-1.amazonaws.com/267067829882/sam-app-PaymentQueue-VHkPY6mVuytx}"
+PAYMENTS_TABLE_NAME="${PAYMENTS_TABLE_NAME:-sam-app-PaymentsTable-1OWPM4C5SU2LD}"
+BASE_URL="https://${API_ID}.execute-api.${REGION}.amazonaws.com"
+
+PAYMENT_ID=""
+
+log() {
+  printf '[%s] %s\n' "$(date -u +"%Y-%m-%dT%H:%M:%SZ")" "$*"
+}
+
+parse_payment_id() {
+  local json="$1"
+  if command -v python3 >/dev/null 2>&1; then
+    python3 -c "import json,sys; d=json.loads(sys.argv[1]); print(d.get('paymentId') or '')" "$json" 2>/dev/null || true
+    return 0
+  fi
+  echo "$json" | sed -n 's/.*"paymentId"[[:space:]]*:[[:space:]]*"\(pay_[^"]*\)".*/\1/p'
+}
+
+check_health() {
+  local code body
+  body=$(curl -sS -w "\n%{http_code}" "${BASE_URL}/health") || return 1
+  code=$(echo "$body" | tail -n1)
+  body=$(echo "$body" | sed '$d')
+  if [[ "$code" != "200" ]]; then
+    log "GET /health FAILED http=$code body=$body"
+    return 1
+  fi
+  log "GET /health ok ($code) $body"
+}
+
+confirm_payment() {
+  local order_id code body payload
+  PAYMENT_ID=""
+  order_id="smoke-$(date -u +"%Y%m%dT%H%M%SZ")-$RANDOM"
+  payload=$(printf '{"orderId":"%s","amount":1,"currency":"USD"}' "$order_id")
+  body=$(curl -sS -w "\n%{http_code}" -X POST "${BASE_URL}/payments/confirm" \
+    -H "content-type: application/json" \
+    -d "$payload") || return 1
+  code=$(echo "$body" | tail -n1)
+  body=$(echo "$body" | sed '$d')
+  if [[ "$code" != "202" ]]; then
+    log "POST /payments/confirm FAILED http=$code body=$body"
+    return 1
+  fi
+  PAYMENT_ID="$(parse_payment_id "$body")"
+  log "POST /payments/confirm ok ($code) $body"
+}
+
+queue_depth() {
+  if ! command -v aws >/dev/null 2>&1; then
+    log "aws CLI not found; skipping queue stats"
+    return 0
+  fi
+  local attrs
+  attrs=$(aws sqs get-queue-attributes \
+    --region "$REGION" \
+    --queue-url "$QUEUE_URL" \
+    --attribute-names ApproximateNumberOfMessages ApproximateNumberOfMessagesNotVisible \
+    --output text \
+    --query 'Attributes' 2>&1) || {
+    log "SQS get-queue-attributes FAILED: $attrs"
+    return 0
+  }
+  log "SQS attributes: $attrs"
+}
+
+check_dynamo_item() {
+  if ! command -v aws >/dev/null 2>&1 || [[ -z "$PAYMENT_ID" ]]; then
+    return 0
+  fi
+  local i out
+  for i in {1..15}; do
+    sleep 1
+    out=$(aws dynamodb get-item \
+      --region "$REGION" \
+      --table-name "$PAYMENTS_TABLE_NAME" \
+      --key "{\"paymentId\":{\"S\":\"${PAYMENT_ID}\"}}" \
+      --output text \
+      --query 'Item.paymentId.S' 2>&1) || true
+    if [[ -n "$out" && "$out" == "$PAYMENT_ID" ]]; then
+      log "DynamoDB get-item ok paymentId=$PAYMENT_ID (after ${i}s)"
+      return 0
+    fi
+  done
+  log "DynamoDB get-item FAILED: no item for paymentId=$PAYMENT_ID after 15s ($out)"
+  return 1
+}
+
+run_once() {
+  log "--- single run start ---"
+  local ok=0
+  check_health || ok=1
+  confirm_payment || ok=1
+  check_dynamo_item || ok=1
+  queue_depth || true
+  if [[ "$ok" -eq 0 ]]; then
+    log "--- single run ok ---"
+  else
+    log "--- single run had failures ---"
+  fi
+  return "$ok"
+}
+
+log "Base URL: $BASE_URL"
+log "Queue URL: $QUEUE_URL"
+log "Payments table: $PAYMENTS_TABLE_NAME"
+
+run_once
+exit $?

@@ -1,0 +1,22 @@
+{
+  "name": "lambda-app",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "test": "node --test",
+    "sam:build": "sam build",
+    "sam:invoke": "sam local invoke ApiFunction --event events/api-gateway-v2.json",
+    "sam:invoke-payment": "sam local invoke ApiFunction --event events/payment-confirm.json",
+    "sam:invoke-worker": "sam local invoke PaymentWorkerFunction --event events/sqs-batch.json"
+  },
+  "dependencies": {
+    "@opentelemetry/api": "^1.9.0",
+    "@aws-sdk/client-dynamodb": "^3.699.0",
+    "@aws-sdk/client-sqs": "^3.699.0",
+    "@aws-sdk/lib-dynamodb": "^3.699.0"
+  }
+}

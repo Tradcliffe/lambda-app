@@ -1,0 +1,147 @@
+AWSTemplateFormatVersion: "2010-09-09"
+Transform: AWS::Serverless-2016-10-31
+Description: Payment confirmation API → SQS → worker → DynamoDB
+
+Parameters:
+  SplunkApmLayerArn:
+    Type: String
+    Default: arn:aws:lambda:us-west-1:254067382080:layer:splunk-apm-arm:49
+    Description: Splunk OpenTelemetry APM Lambda layer (arm64); must match deployment Region (see signalfx/lambda-layer-versions).
+  SplunkAccessToken:
+    Type: String
+    NoEcho: true
+    Description: Splunk Observability access token; pass at deploy (e.g. sam deploy --parameter-overrides), do not commit.
+  SplunkRealm:
+    Type: String
+    Default: us1
+  OtelServiceNameApi:
+    Type: String
+    Default: sam-app-ApiFunction-yabixCYcuXkM
+    Description: OTEL service name for the HTTP API Lambda.
+  OtelServiceNameWorker:
+    Type: String
+    Default: sam-app-PaymentWorker
+    Description: OTEL service name for the SQS worker Lambda.
+  OtelResourceAttributes:
+    Type: String
+    Default: deployment.environment=dev,service.version=v1
+
+Globals:
+  Function:
+    Timeout: 15
+    MemorySize: 256
+    Runtime: nodejs20.x
+    Architectures:
+      - arm64
+
+Resources:
+  PaymentsTable:
+    Type: AWS::DynamoDB::Table
+    Properties:
+      BillingMode: PAY_PER_REQUEST
+      AttributeDefinitions:
+        - AttributeName: paymentId
+          AttributeType: S
+      KeySchema:
+        - AttributeName: paymentId
+          KeyType: HASH
+
+  PaymentQueueDLQ:
+    Type: AWS::SQS::Queue
+    Properties:
+      MessageRetentionPeriod: 1209600
+
+  PaymentQueue:
+    Type: AWS::SQS::Queue
+    Properties:
+      VisibilityTimeout: 60
+      RedrivePolicy:
+        deadLetterTargetArn: !GetAtt PaymentQueueDLQ.Arn
+        maxReceiveCount: 5
+
+  HttpApi:
+    Type: AWS::Serverless::HttpApi
+    Properties:
+      StageName: $default
+      CorsConfiguration:
+        AllowOrigins:
+          - "*"
+        AllowMethods:
+          - GET
+          - POST
+          - OPTIONS
+        AllowHeaders:
+          - "*"
+
+  ApiFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      CodeUri: src/
+      Handler: handler.handler
+      Layers:
+        - !Ref SplunkApmLayerArn
+      Environment:
+        Variables:
+          PAYMENT_QUEUE_URL: !Ref PaymentQueue
+          PAYMENTS_TABLE_NAME: !Ref PaymentsTable
+          SPLUNK_ACCESS_TOKEN: !Ref SplunkAccessToken
+          SPLUNK_REALM: !Ref SplunkRealm
+          OTEL_SERVICE_NAME: !Ref OtelServiceNameApi
+          OTEL_RESOURCE_ATTRIBUTES: !Ref OtelResourceAttributes
+          AWS_LAMBDA_EXEC_WRAPPER: /opt/nodejs-otel-handler
+      Policies:
+        - SQSSendMessagePolicy:
+            QueueName: !GetAtt PaymentQueue.QueueName
+        - DynamoDBReadPolicy:
+            TableName: !Ref PaymentsTable
+      Events:
+        ApiProxy:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref HttpApi
+            Path: /{proxy+}
+            Method: ANY
+        ApiRoot:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref HttpApi
+            Path: /
+            Method: ANY
+
+  PaymentWorkerFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      CodeUri: src/
+      Handler: worker.handler
+      Layers:
+        - !Ref SplunkApmLayerArn
+      Environment:
+        Variables:
+          PAYMENTS_TABLE_NAME: !Ref PaymentsTable
+          SPLUNK_ACCESS_TOKEN: !Ref SplunkAccessToken
+          SPLUNK_REALM: !Ref SplunkRealm
+          OTEL_SERVICE_NAME: !Ref OtelServiceNameWorker
+          OTEL_RESOURCE_ATTRIBUTES: !Ref OtelResourceAttributes
+          AWS_LAMBDA_EXEC_WRAPPER: /opt/nodejs-otel-handler
+      Policies:
+        - DynamoDBCrudPolicy:
+            TableName: !Ref PaymentsTable
+      Events:
+        PaymentQueue:
+          Type: SQS
+          Properties:
+            Queue: !GetAtt PaymentQueue.Arn
+            BatchSize: 10
+            FunctionResponseTypes:
+              - ReportBatchItemFailures
+
+Outputs:
+  ApiUrl:
+    Description: HTTP API base URL
+    Value: !Sub "https://${HttpApi}.execute-api.${AWS::Region}.${AWS::URLSuffix}/"
+  PaymentQueueUrl:
+    Description: Queue URL (API publishes here)
+    Value: !Ref PaymentQueue
+  PaymentsTableName:
+    Description: DynamoDB table for confirmed payments
+    Value: !Ref PaymentsTable
