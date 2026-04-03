@@ -2,3 +2,10 @@
 node_modules/
 samconfig.toml
 .DS_Store
+
+# Secrets and local identity (never commit)
+.env
+.env.*
+!.env.example
+*.pem
+*.credentials

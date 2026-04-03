@@ -1,0 +1,17 @@
+version = 0.1
+
+# Copy to samconfig.toml (gitignored) and adjust. Never commit real tokens or keys.
+
+[default.deploy.parameters]
+stack_name = "sam-app"
+resolve_s3 = true
+s3_prefix = "sam-app"
+confirm_changeset = true
+capabilities = "CAPABILITY_IAM"
+disable_rollback = true
+image_repositories = []
+# Optional—prefer passing at deploy time instead of storing in a file:
+# parameter_overrides = "SplunkAccessToken=REPLACE_WITH_OBSERVABILITY_TOKEN"
+
+[default.global.parameters]
+region = "us-west-1"

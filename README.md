@@ -28,7 +28,8 @@ Base URL is stack output **`ApiUrl`** (e.g. `https://{api-id}.execute-api.{regio
 | Path | Purpose |
 |------|---------|
 | `template.yaml` | SAM / CloudFormation template |
-| `samconfig.toml` | SAM CLI defaults (often gitignored if it contains secrets) |
+| `samconfig.toml` | Local SAM defaults (**gitignored**—do not commit tokens) |
+| `samconfig.toml.example` | Safe template; copy to `samconfig.toml` and customize locally |
 | `src/handler.mjs` | API Lambda handler |
 | `src/worker.mjs` | SQS consumer; trace context from `messageAttributes.traceparent` |
 | `src/package.json` | Lambda dependencies (installed during `sam build`) |
@@ -55,6 +56,12 @@ Template parameters include:
 Both functions set **`AWS_LAMBDA_EXEC_WRAPPER=/opt/nodejs-otel-handler`** (Node.js; not the Java `otel-proxy-handler`).
 
 Region for SAM is usually set under **`[default.global.parameters]`** in `samconfig.toml` as `region = "..."`.
+
+### Secrets and git
+
+- **Never commit** Splunk Observability access tokens, AWS access keys, or session tokens.
+- **`samconfig.toml`** is listed in **`.gitignore`**. Prefer **`sam deploy --parameter-overrides SplunkAccessToken='…'`** instead of storing the token in a file.
+- Do not add **`.env`** files with secrets (also ignored). Use **IAM roles** in AWS for runtime; use **SSO / `aws configure`** locally—keep **`~/.aws/`** outside this repo.
 
 ## Deploy
 
@@ -94,9 +101,13 @@ Unit tests use **`AWS_MOCK_SQS`** / **`AWS_MOCK_DDB`** so handlers do not call A
 
 ## Smoke tests (deployed stack)
 
-Update **`API_ID`**, **`QUEUE_URL`**, and **`PAYMENTS_TABLE_NAME`** in the scripts (or export them) to match your stack outputs.
+Scripts require **`API_ID`** (from **`ApiUrl`**). Optionally set **`QUEUE_URL`** and **`PAYMENTS_TABLE_NAME`** for SQS/DynamoDB checks (from stack outputs). No account-specific defaults are stored in the repo.
 
 ```bash
+export API_ID=your_execute_api_host_label
+export QUEUE_URL='https://sqs.REGION.amazonaws.com/ACCOUNT/queue-name'
+export PAYMENTS_TABLE_NAME=your-table-name
+
 ./scripts/run-once-smoke-test.sh
 ./scripts/minute-smoke-test.sh          # loop; override INTERVAL in seconds if needed
 ```

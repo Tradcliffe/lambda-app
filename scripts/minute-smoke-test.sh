@@ -1,14 +1,14 @@
 #!/usr/bin/env bash
 # Smoke-test API + optional SQS queue stats every INTERVAL seconds (default 900 = 15 minutes).
 # Requires: curl. Optional: aws CLI + credentials for queue/DynamoDB checks.
-# Defaults target us-west-1. After deploy, set API_ID, QUEUE_URL, PAYMENTS_TABLE_NAME from stack Outputs if they differ.
+# Set API_ID (required), QUEUE_URL, PAYMENTS_TABLE_NAME from stack outputs—avoid committing account-specific values.
 
 set -u
 
-API_ID="${API_ID:-urg25hwtkc}"
+API_ID="${API_ID:-}"
 REGION="${AWS_REGION:-us-west-1}"
-QUEUE_URL="${QUEUE_URL:-https://sqs.us-west-1.amazonaws.com/267067829882/sam-app-PaymentQueue-VHkPY6mVuytx}"
-PAYMENTS_TABLE_NAME="${PAYMENTS_TABLE_NAME:-sam-app-PaymentsTable-1OWPM4C5SU2LD}"
+QUEUE_URL="${QUEUE_URL:-}"
+PAYMENTS_TABLE_NAME="${PAYMENTS_TABLE_NAME:-}"
 INTERVAL="${INTERVAL:-900}"
 RUN_ONCE="${RUN_ONCE:-0}"
 BASE_URL="https://${API_ID}.execute-api.${REGION}.amazonaws.com"
@@ -59,6 +59,10 @@ confirm_payment() {
 }
 
 queue_depth() {
+  if [[ -z "$QUEUE_URL" ]]; then
+    log "QUEUE_URL not set; skipping queue stats"
+    return 0
+  fi
   if ! command -v aws >/dev/null 2>&1; then
     log "aws CLI not found; skipping queue stats"
     return 0
@@ -77,6 +81,10 @@ queue_depth() {
 }
 
 check_dynamo_item() {
+  if [[ -z "$PAYMENTS_TABLE_NAME" ]]; then
+    log "PAYMENTS_TABLE_NAME not set; skipping DynamoDB verification"
+    return 0
+  fi
   if ! command -v aws >/dev/null 2>&1 || [[ -z "$PAYMENT_ID" ]]; then
     return 0
   fi
@@ -113,9 +121,14 @@ run_once() {
   return "$ok"
 }
 
+if [[ -z "$API_ID" ]]; then
+  log "Set API_ID to the id in stack output ApiUrl (hostname before .execute-api), e.g. export API_ID=abc123xyz"
+  exit 1
+fi
+
 log "Base URL: $BASE_URL"
-log "Queue URL: $QUEUE_URL"
-log "Payments table: $PAYMENTS_TABLE_NAME"
+log "Queue URL: ${QUEUE_URL:-not set}"
+log "Payments table: ${PAYMENTS_TABLE_NAME:-not set}"
 
 if [[ "$RUN_ONCE" == "1" ]]; then
   run_once
